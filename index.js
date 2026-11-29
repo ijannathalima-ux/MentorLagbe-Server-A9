@@ -257,6 +257,56 @@ app.get("/my-tuitions", verifyToken, verifyTutor, async (req, res) => {
   }
 });
 
+
+app.patch("/my-tuitions/:id/status", verifyToken, verifyTutor, async (req, res) => {
+
+  try {
+    const { id } = req.params;
+    const { isActive } = req.body;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        msg: "Invalid tuition ID.",
+      });
+    }
+
+    if (typeof isActive !== "boolean") {
+      return res.status(400).send({
+        msg: "Invalid status value.",
+      });
+    }
+
+    const result = await db.collection("tuitions").updateOne(
+      {
+        _id: new ObjectId(id),
+        tutorId: req.user.id,
+      },
+      {
+        $set: {
+          isActive: isActive,
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({
+        msg: "Tuition not found.",
+      });
+    }
+
+    res.status(200).send({
+      message: "Tuition status updated successfully.",
+    });
+  } catch (error) {
+    console.error("Tuition status update error:", error);
+
+    res.status(500).send({
+      msg: "Failed to update tuition status.",
+    });
+  }
+}
+);
+
 app.post("/upload-image", async (req, res) => {
   try {
     const { image } = req.body;
