@@ -258,6 +258,37 @@ app.get("/my-tuitions", verifyToken, verifyTutor, async (req, res) => {
 });
 
 
+app.get("/tutor/dashboard-stats", verifyToken, verifyTutor, async (req, res) => {
+
+  try {
+    const tutorId = req.user.id;
+
+    const totalPosts = await db.collection("tuitions").countDocuments({
+      tutorId,
+    });
+
+    const activeApprovedPosts = await db.collection("tuitions").countDocuments({
+      tutorId,
+      isActive: true,
+      approvalStatus: "approved",
+    });
+
+    res.status(200).send({
+      totalPosts,
+      activeApprovedPosts,
+      plan: req.user.plan || "free",
+    });
+  } catch (error) {
+    console.error("Tutor dashboard stats error:", error);
+
+    res.status(500).send({
+      msg: "Failed to fetch dashboard statistics.",
+    });
+  }
+  
+});
+
+
 app.patch("/my-tuitions/:id/status", verifyToken, verifyTutor, async (req, res) => {
 
   try {
