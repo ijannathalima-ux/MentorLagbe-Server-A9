@@ -6,7 +6,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 app.use(cors());
 
 
@@ -115,6 +115,7 @@ app.post("/tuitions", verifyToken, verifyTutor, async (req, res) => {
       mode,
       location,
       monthlyFee,
+      daysPerWeek,
       description,
       bannerImage,
     } = req.body;
@@ -125,6 +126,7 @@ app.post("/tuitions", verifyToken, verifyTutor, async (req, res) => {
       !classLevel ||
       !mode ||
       !monthlyFee ||
+      !daysPerWeek ||
       !description
     ) {
       return res.status(400).send({
@@ -151,6 +153,7 @@ app.post("/tuitions", verifyToken, verifyTutor, async (req, res) => {
       mode,
       location: location || "",
       monthlyFee: Number(monthlyFee),
+      daysPerWeek: Number(daysPerWeek),
       description,
       bannerImage: bannerImage || "",
       tutorId: req.user.id,
@@ -235,6 +238,53 @@ app.get('/tuitions', async (req, res) => {
   }
 });
 
+app.post("/upload-image", async (req, res) => {
+  try {
+    const { image } = req.body;
+
+    if (!image) {
+      return res.status(400).send({
+        msg: "Please select an image.",
+      });
+    }
+
+    if (!process.env.IMGBB_API_KEY) {
+      return res.status(500).send({
+        msg: "Image upload configuration is missing.",
+      });
+    }
+
+    const formData = new URLSearchParams();
+    formData.append("image", image);
+
+    const response = await fetch(
+      `https://api.imgbb.com/1/upload?key=${process.env.IMGBB_API_KEY}`,
+      {
+        method: "POST",
+        body: formData,
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      return res.status(400).send({
+        msg: "Image upload failed.",
+      });
+    }
+
+    res.status(200).send({
+      message: "Image uploaded successfully.",
+      imageUrl: result.data.url,
+    });
+  } catch (error) {
+    console.error("Image upload error:", error);
+
+    res.status(500).send({
+      msg: "Failed to upload image.",
+    });
+  }
+});
 
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`)
