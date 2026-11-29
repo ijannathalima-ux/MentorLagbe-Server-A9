@@ -238,6 +238,25 @@ app.get('/tuitions', async (req, res) => {
   }
 });
 
+app.get("/my-tuitions", verifyToken, verifyTutor, async (req, res) => {
+  try {
+    const tuitions = await db
+      .collection("tuitions")
+      .find({ tutorId: req.user.id })
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    res.status(200).send({ tuitions });
+
+  } catch (error) {
+    console.error("My tuitions fetch error:", error);
+
+    res.status(500).send({
+      msg: "Failed to fetch your tuitions.",
+    });
+  }
+});
+
 app.post("/upload-image", async (req, res) => {
   try {
     const { image } = req.body;
