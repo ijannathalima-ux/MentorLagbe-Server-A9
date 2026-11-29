@@ -307,6 +307,111 @@ app.patch("/my-tuitions/:id/status", verifyToken, verifyTutor, async (req, res) 
 }
 );
 
+app.put("/my-tuitions/:id", verifyToken, verifyTutor, async (req, res) => {
+
+  try {
+    const { id } = req.params;
+
+    const {
+      title,
+      subject,
+      classLevel,
+      mode,
+      location,
+      monthlyFee,
+      daysPerWeek,
+      description,
+      bannerImage,
+    } = req.body;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        msg: "Invalid tuition ID.",
+      });
+    }
+
+    if (
+      !title ||
+      !subject ||
+      !classLevel ||
+      !mode ||
+      !monthlyFee ||
+      !daysPerWeek ||
+      !description
+    ) {
+      return res.status(400).send({
+        msg: "Please provide all required information.",
+      });
+    }
+
+    const result = await db.collection("tuitions").updateOne(
+      {
+        _id: new ObjectId(id),
+        tutorId: req.user.id,
+      },
+      {
+        $set: {
+          title,
+          subject,
+          classLevel,
+          mode,
+          location: location || "",
+          monthlyFee: Number(monthlyFee),
+          daysPerWeek: Number(daysPerWeek),
+          description,
+          bannerImage: bannerImage || "",
+          approvalStatus: "pending",
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({
+        msg: "Tuition not found.",
+      });
+    }
+
+    res.status(200).send({
+      message: "Tuition updated successfully. Waiting for admin approval.",
+    });
+
+  } catch (error) {
+    console.error("Tuition update error:", error);
+
+    res.status(500).send({
+      msg: "Failed to update tuition.",
+    });
+  }
+});
+
+app.delete("/my-tuitions/:id", verifyToken, verifyTutor, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({ msg: "Invalid tuition ID." });
+    }
+
+    const result = await db.collection("tuitions").deleteOne({
+      _id: new ObjectId(id),
+      tutorId: req.user.id,
+    });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).send({
+        msg: "Tuition not found or you are not authorized to delete it.",
+      });
+    }
+
+    res.status(200).send({
+      message: "Tuition deleted successfully.",
+    });
+  } catch (error) {
+    console.error("Delete tuition error:", error);
+    res.status(500).send({ msg: "Failed to delete tuition." });
+  }
+});
+
 app.post("/upload-image", async (req, res) => {
   try {
     const { image } = req.body;
