@@ -194,6 +194,96 @@ app.get("/admin/dashboard-stats", verifyToken, verifyAdmin, async (req, res) => 
   }
 });
 
+app.get("/admin/users", verifyToken, verifyAdmin, async (req, res) => {
+
+  try {
+    const users = await db.collection("user")
+      .find({})
+      .project({
+        name: 1,
+        email: 1,
+        role: 1,
+        plan: 1,
+        createdAt: 1,
+      })
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    res.send(users);
+  } catch (error) {
+    console.error("Admin users fetch error:", error);
+
+    res.status(500).send({
+      msg: "Internal server error",
+    });
+  }
+});
+
+app.patch("/admin/users/:id/role", verifyToken, verifyAdmin, async (req, res) => {
+  
+  try {
+    const { id } = req.params;
+    const { role } = req.body;
+
+    const allowedRoles = ["student", "tutor", "admin"];
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({ msg: "Invalid user ID." });
+    }
+
+    if (!allowedRoles.includes(role)) {
+      return res.status(400).send({ msg: "Invalid role." });
+    }
+
+    if (id === req.user.id) {
+      return res.status(403).send({
+        msg: "You cannot change your own role.",
+      });
+    }
+
+    const targetUser = await db.collection("user").findOne({
+      _id: new ObjectId(id),
+    });
+
+    if (!targetUser) {
+      return res.status(404).send({ msg: "User not found." });
+    }
+
+    if (targetUser.role === "admin" && role !== "admin") {
+      const totalAdmins = await db.collection("user").countDocuments({
+        role: "admin",
+      });
+
+      if (totalAdmins <= 1) {
+        return res.status(400).send({
+          msg: "At least one admin must remain.",
+        });
+      }
+    }
+
+    await db.collection("user").updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          role,
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    res.send({
+      success: true,
+      msg: "User role updated successfully.",
+    });
+  } catch (error) {
+    console.error("Update user role error:", error);
+
+    res.status(500).send({
+      msg: "Internal server error",
+    });
+  }
+});
+
 app.post("/applications", verifyToken, verifyStudent, async (req, res) => {
   try {
     const { tuitionId } = req.body;
