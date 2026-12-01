@@ -26,6 +26,7 @@ const db = connectClient?.db("mentor-lagbe");
 
 const BETTER_AUTH_URL = process.env.BETTER_AUTH_URL;
 
+
 const JWKS = createRemoteJWKSet(
   new URL(`${BETTER_AUTH_URL}/api/auth/jwks`)
 );
@@ -105,6 +106,276 @@ const verifyTutor = async (req, res, next) => {
   }
 };
 
+const verifyStudent = async (req, res, next) => {
+  try {
+    const user = await db.collection("user").findOne({
+      _id: new ObjectId(req.user.id),
+    });
+
+    if (!user || user.role !== "student") {
+      return res.status(403).send({
+        msg: "Forbidden! Student access only.",
+      });
+    }
+
+    req.user.role = user.role;
+    req.user.plan = user.plan;
+    req.user.name = user.name;
+    req.user.email = user.email;
+
+    next();
+  } catch (error) {
+    console.error("Student verification error:", error);
+
+    res.status(500).send({
+      msg: "Internal server error",
+    });
+  }
+};
+
+
+const verifyAdmin = async (req, res, next) => {
+
+  try {
+    const user = await db.collection("user").findOne({
+      _id: new ObjectId(req.user.id),
+    });
+
+    if (!user || user.role !== "admin") {
+      return res.status(403).send({
+        msg: "Forbidden! Admin access only.",
+      });
+    }
+
+    req.user.role = user.role;
+    req.user.name = user.name;
+    req.user.email = user.email;
+
+    next();
+  } catch (error) {
+    console.error("Admin verification error:", error);
+
+    res.status(500).send({
+      msg: "Internal server error",
+    });
+  }
+};
+
+app.get("/admin/dashboard-stats", verifyToken, verifyAdmin, async (req, res) => {
+
+  try {
+    const totalUsers = await db.collection("user").countDocuments();
+
+    const totalTutors = await db.collection("user").countDocuments({
+      role: "tutor",
+    });
+
+    const pendingTuitions = await db.collection("tuitions").countDocuments({
+      approvalStatus: "pending",
+    });
+
+    const approvedTuitions = await db.collection("tuitions").countDocuments({
+      approvalStatus: "approved",
+    });
+
+    res.send({
+      totalUsers,
+      totalTutors,
+      pendingTuitions,
+      approvedTuitions,
+      totalRevenue: 0,
+    });
+  } catch (error) {
+    console.error("Admin dashboard stats error:", error);
+
+    res.status(500).send({
+      msg: "Internal server error",
+    });
+  }
+});
+
+app.post("/applications", verifyToken, verifyStudent, async (req, res) => {
+  try {
+    const { tuitionId } = req.body;
+
+    if (!tuitionId || !ObjectId.isValid(tuitionId)) {
+      return res.status(400).send({
+        msg: "Invalid tuition ID.",
+      });
+    }
+
+    const tuition = await db.collection("tuitions").findOne({
+      _id: new ObjectId(tuitionId),
+      approvalStatus: "approved",
+      isActive: true,
+    });
+
+    if (!tuition) {
+      return res.status(404).send({
+        msg: "Tuition not found or unavailable.",
+      });
+    }
+
+    const existingApplication = await db.collection("applications").findOne({
+      tuitionId,
+      studentId: req.user.id,
+    });
+
+    if (existingApplication) {
+      return res.status(409).send({
+        msg: "You have already applied for this tuition.",
+      });
+    }
+
+    const application = {
+      tuitionId,
+      studentId: req.user.id,
+      studentName: req.user.name,
+      studentEmail: req.user.email,
+      tutorId: tuition.tutorId,
+      tutorName: tuition.tutorName,
+      tutorEmail: tuition.tutorEmail,
+      tuitionTitle: tuition.title,
+      bannerImage: tuition.bannerImage,
+      subject: tuition.subject,
+      classLevel: tuition.classLevel,
+      mode: tuition.mode,
+      status: "pending",
+      appliedAt: new Date(),
+    };
+
+    const result = await db.collection("applications").insertOne(application);
+
+    res.status(201).send({
+      message: "Application submitted successfully.",
+      applicationId: result.insertedId,
+    });
+  } catch (error) {
+    console.error("Tuition application error:", error);
+
+    res.status(500).send({
+      msg: "Failed to submit application.",
+    });
+  }
+});
+
+app.get("/student/applications", verifyToken, verifyStudent, async (req, res) => {
+  try {
+    const applications = await db.collection("applications")
+      .find({ studentId: req.user.id })
+      .sort({ appliedAt: -1 })
+      .toArray();
+
+    res.status(200).send({ applications });
+  } catch (error) {
+    console.error("Student applications error:", error);
+
+    res.status(500).send({
+      msg: "Failed to fetch applications.",
+    });
+  }
+});
+
+app.get("/tutor/applications", verifyToken, verifyTutor, async (req, res) => {
+  try {
+    const applications = await db.collection("applications")
+      .find({ tutorId: req.user.id })
+      .sort({ appliedAt: -1 })
+      .toArray();
+
+    res.status(200).send({ applications });
+  } catch (error) {
+    console.error("Tutor applicants error:", error);
+
+    res.status(500).send({
+      msg: "Failed to fetch applicants.",
+    });
+  }
+});
+
+app.patch("/applications/:id/status", verifyToken, verifyTutor, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        msg: "Invalid application ID.",
+      });
+    }
+
+    if (!["accepted", "rejected"].includes(status)) {
+      return res.status(400).send({
+        msg: "Invalid application status.",
+      });
+    }
+
+    const result = await db.collection("applications").updateOne(
+      {
+        _id: new ObjectId(id),
+        tutorId: req.user.id,
+        status: "pending",
+      },
+      {
+        $set: {
+          status,
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({
+        msg: "Application not found or already processed.",
+      });
+    }
+
+    res.status(200).send({
+      message: `Application ${status} successfully.`,
+    });
+
+  } catch (error) {
+    console.error("Application status update error:", error);
+
+    res.status(500).send({
+      msg: "Failed to update application status.",
+    });
+  }
+});
+
+app.delete("/applications/:id", verifyToken, verifyStudent, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        msg: "Invalid application ID.",
+      });
+    }
+
+    const result = await db.collection("applications").deleteOne({
+      _id: new ObjectId(id),
+      studentId: req.user.id,
+      status: "pending",
+    });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).send({
+        msg: "Application not found or cannot be cancelled.",
+      });
+    }
+
+    res.status(200).send({
+      message: "Application cancelled successfully.",
+    });
+  } catch (error) {
+    console.error("Application cancellation error:", error);
+
+    res.status(500).send({
+      msg: "Failed to cancel application.",
+    });
+  }
+});
 
 app.post("/tuitions", verifyToken, verifyTutor, async (req, res) => {
   try {
@@ -285,7 +556,7 @@ app.get("/tutor/dashboard-stats", verifyToken, verifyTutor, async (req, res) => 
       msg: "Failed to fetch dashboard statistics.",
     });
   }
-  
+
 });
 
 
